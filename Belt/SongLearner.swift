@@ -26,7 +26,7 @@ final class SongLearner {
         try await VoiceModel.fetchIfNeeded()
         step = .reading
 
-        let report: @Sendable (Step) -> Void = { s in Task { @MainActor [weak self] in
+        let report: @Sendable (Step) -> Void = { [weak self] s in Task { @MainActor [weak self] in
             // Reports arrive late; don't let one undo the reset above.
             if self?.step != .idle { self?.step = s }
         } }

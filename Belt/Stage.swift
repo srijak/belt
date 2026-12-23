@@ -160,12 +160,7 @@ final class Stage {
             engine.attach(node)
             engine.connect(node, to: engine.mainMixerNode, format: part.format)
             node.volume = loud * part.gain
-            switch part.content {
-            case .buffer(let b):
-                node.scheduleBuffer(b, at: nil)
-            case .file(let f, let start, let count):
-                node.scheduleSegment(f, startingFrame: start, frameCount: count, at: nil)
-            }
+            Self.schedule(part.content, on: node)
             toStart.append(node)
         }
         try Task.checkCancellation()
@@ -253,6 +248,17 @@ final class Stage {
         let content: Content
         let format: AVAudioFormat
         var gain: Float = 1
+    }
+
+    /// Not async on purpose. Inside an async function Swift picks the versions
+    /// of these calls that wait for playback to finish.
+    private static func schedule(_ content: Part.Content, on node: AVAudioPlayerNode) {
+        switch content {
+        case .buffer(let b):
+            node.scheduleBuffer(b, at: nil, completionHandler: nil)
+        case .file(let f, let start, let count):
+            node.scheduleSegment(f, startingFrame: start, frameCount: count, at: nil, completionHandler: nil)
+        }
     }
 
     private func parts(_ plan: RunPlan, melody: Bool) async throws -> [Part] {
