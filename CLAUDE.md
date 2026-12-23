@@ -40,7 +40,8 @@ Frames come from a fixed 10 ms sample clock, not from tap callbacks. This is wha
 - A2DP only. Allowing HFP would drop Bluetooth to call quality.
 - `Bleed` compares mic level before the first note with level while singing. Above -13 dB the
   take is flagged and can't set a best. Simulated scores fall apart at about -6 dB of true leak.
-- The guide melody never plays on speaker while grading: the phone would score itself.
+- On speaker the guide melody is plucked (`Synth.pluckedGuide`), never sustained: the phone would score itself.
+  `testPluckedMelodyCannotScore` covers a silent player with the leak at full voice level.
 
 ## Any song: from a file or the room
 
@@ -72,7 +73,7 @@ Unlike Held, a failed clip download fails the whole download and says so.
 0. SCNet's real weights have not been run through this pipeline. Its architecture with random weights has:
    peak 1.35 GB, 4.5 s per segment on two 2.3 GHz Xeon cores, so about 2 min for a 4 min song. Phone unknown.
    If iOS kills the app while "Pulling the voice out", it's memory.
-1. The app target has never been built with Xcode. It was type-checked on Linux against
+1. The app builds in Xcode (Dec 23 2026) but no feature has been confirmed on a phone. It was first type-checked on Linux against
    hand-written stubs of SwiftUI, UIKit, AVFoundation, ONNX Runtime and others.
 2. Whether voice processing keeps speaker leak below the limit.
 3. Whether outputLatency + inputLatency is right to ~30 ms with voice processing on. If wired

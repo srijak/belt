@@ -88,7 +88,7 @@ final class Stage {
         let r = recorder.finish()
         guard !r.frames.isEmpty else { throw Failure(message: "No sound came from the microphone. Try again.") }
 
-        let accompanied = plan.song.hasBacking || (plan.guideMelody && output != .speaker)
+        let accompanied = plan.song.hasBacking || plan.guideMelody
         let scorer = Scorer(keyPolicy: accompanied ? .octaveOnly : .anyKey,
                             trustClock: accompanied && output != .bluetooth)
         let track = plan.track, notes = plan.notes, onSpeaker = output == .speaker
@@ -133,7 +133,7 @@ final class Stage {
         } else {
             try session.setCategory(.playback, mode: .default)
         }
-        try session.setActive(true)
+        try await AudioSwitch.on()
         output = Self.output(of: session)
 
         let engine = AVAudioEngine()
@@ -152,9 +152,11 @@ final class Stage {
 
         let loud: Float = recorder != nil && output == .speaker ? 0.5 : 0.9
         var toStart: [AVAudioPlayerNode] = []
-        // Never play the melody out loud while grading: the phone would
-        // happily score its own speaker.
-        let melody = recorder == nil || (plan.guideMelody && output != .speaker)
+        // While grading on speaker the melody is plucked, never sustained:
+        // the phone would happily score its own speaker.
+        let melody: Melody = recorder == nil ? .full
+            : !plan.guideMelody ? .off
+            : output == .speaker ? .plucked : .full
         for part in try await parts(plan, melody: melody) {
             let node = AVAudioPlayerNode()
             engine.attach(node)
@@ -192,7 +194,7 @@ final class Stage {
         if let engine {
             recorder?.detach(from: engine.inputNode)
             engine.stop()
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            AudioSwitch.off()
         }
         engine = nil
         recorder = nil
@@ -261,7 +263,9 @@ final class Stage {
         }
     }
 
-    private func parts(_ plan: RunPlan, melody: Bool) async throws -> [Part] {
+    private enum Melody { case off, plucked, full }
+
+    private func parts(_ plan: RunPlan, melody: Melody) async throws -> [Part] {
         var out: [Part] = []
         var vocal: URL?
         switch plan.song.source {
@@ -278,15 +282,17 @@ final class Stage {
             vocal = v
             if let backing { out += try Self.part(backing, from: plan.from, to: plan.to) }
         }
-        guard melody else { return out }
+        guard melody != .off else { return out }
         // The real vocal is the better teacher when there is one, but it
         // can't follow a key change.
-        if let vocal, plan.transpose == 0 {
+        if melody == .full, let vocal, plan.transpose == 0 {
             out += try Self.part(vocal, from: plan.from, to: plan.to)
         } else {
             let (track, from, to) = (plan.track, plan.from, plan.to)
             let samples = await Task.detached(priority: .userInitiated) {
-                Synth.guide(track, from: from, to: to, sampleRate: 44_100)
+                melody == .plucked
+                    ? Synth.pluckedGuide(track, from: from, to: to, sampleRate: 44_100)
+                    : Synth.guide(track, from: from, to: to, sampleRate: 44_100)
             }.value
             out += try Self.part(samples, sampleRate: 44_100)
         }
@@ -312,6 +318,30 @@ final class Stage {
         guard end > start else { return [] }
         return [Part(content: .file(file, start: start, count: AVAudioFrameCount(end - start)),
                      format: file.processingFormat)]
+    }
+}
+
+/// Turns the audio session on and off away from the main thread, where it
+/// can freeze the screen. One queue, so an "off" from the last song can never
+/// land after the "on" for the next.
+enum AudioSwitch {
+    private static let queue = DispatchQueue(label: "belt.audio-switch", qos: .userInitiated)
+
+    static func on() async throws {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            queue.async {
+                do {
+                    try AVAudioSession.sharedInstance().setActive(true)
+                    c.resume()
+                } catch { c.resume(throwing: error) }
+            }
+        }
+    }
+
+    static func off() {
+        queue.async {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 }
 
@@ -446,7 +476,7 @@ final class Replay {
         playing = tag
         task = Task { [weak self] in
             try? AVAudioSession.sharedInstance().setCategory(.playback)
-            try? AVAudioSession.sharedInstance().setActive(true)
+            try? await AudioSwitch.on()
             if compare {
                 self?.side = .original
                 if let (url, start) = await Self.original(take, from: from, to: to) {

@@ -61,6 +61,28 @@ public enum Synth {
         return out
     }
 
+    /// The melody as short plucks, for when it plays from the phone's own
+    /// speaker. The mic will hear some of it, so each one dies away in well
+    /// under a quarter of a note: enough to follow, too brief to be graded
+    /// as singing.
+    public static func pluckedGuide(_ track: MelodyTrack, from: Double, to: Double,
+                                    sampleRate sr: Double) -> [Float] {
+        var out = [Float](repeating: 0, count: max(0, Int((to - from) * sr)))
+        for n in track.notes where n.start >= from && n.start < to {
+            let f = Music.freq(midi: n.midiFloat)
+            let offset = Int((n.start - from) * sr)
+            let length = min(0.055, n.duration * 0.16)
+            for i in 0..<Int(length * sr) where offset + i < out.count {
+                let t = Double(i) / sr
+                let env = min(1, t / 0.003) * exp(-t / 0.022) * min(1, (length - t) / 0.008)
+                let ph = 2 * Double.pi * f * t
+                out[offset + i] += Float(env * (0.5 * sin(ph) + 0.3 * sin(2 * ph) + 0.15 * sin(4 * ph)))
+            }
+        }
+        limit(&out)
+        return out
+    }
+
     private static func pluck(_ out: inout [Float], at t0: Double, midi: Int,
                               gain: Double, decay: Double, sr: Double) {
         let f = Music.freq(midi: Double(midi))

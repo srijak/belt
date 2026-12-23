@@ -42,7 +42,7 @@ struct SetUpView: View {
     @Environment(Store.self) private var store
     @State private var key = 0
     @State private var short = true
-    @State private var guideMelody = false
+    @AppStorage("guideMelody") private var guideMelody = false
     @State private var output = Stage.currentOutput
     @State private var stage = Stage()
     @State private var preview: Task<Void, Never>?
@@ -87,7 +87,10 @@ struct SetUpView: View {
                     Text("Range \(song.rangeLabel). Any octave counts.").font(.footnote).foregroundStyle(Color.dim)
                 }
                 Toggle("Play the melody while I sing", isOn: $guideMelody)
-                    .disabled(output == .speaker)
+                if guideMelody, output == .speaker {
+                    Text("On speaker the melody plays as short plucks, so the mic doesn't grade it as you. Headphones play it in full.")
+                        .font(.footnote).foregroundStyle(Color.dim)
+                }
             }
             .card()
 
@@ -119,7 +122,7 @@ struct SetUpView: View {
 
     private var plan: RunPlan {
         RunPlan(song: song, transpose: key, notes: canCut && short ? cut : 0..<song.track.notes.count,
-                guideMelody: guideMelody && output != .speaker)
+                guideMelody: guideMelody)
     }
 
     private var range: String {

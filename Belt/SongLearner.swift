@@ -120,7 +120,7 @@ final class RoomListener {
         // want. .mixWithOthers: if the song is playing on this phone, don't
         // stop it.
         try session.setCategory(.playAndRecord, mode: .measurement, options: [.mixWithOthers, .defaultToSpeaker])
-        try session.setActive(true)
+        try await AudioSwitch.on()
         let r = try AVAudioRecorder(url: url, settings: [
             AVFormatIDKey: kAudioFormatLinearPCM,
             AVSampleRateKey: Separator.sampleRate,
@@ -144,6 +144,6 @@ final class RoomListener {
         guard isListening else { return }
         isListening = false
         UIApplication.shared.isIdleTimerDisabled = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        AudioSwitch.off()
     }
 }

@@ -315,7 +315,8 @@ public struct Scorer: Sendable {
         // Pitch: averaged over the note, so half a note on pitch is half
         // credit. ±15 cents is free, nothing at 120 or beyond.
         var pitch = 0.0
-        if !voiced.isEmpty {
+        // Under a quarter of the note is a blip, reported as missed. It earns nothing.
+        if !voiced.isEmpty, coverage >= 0.25 {
             let mean = voiced.reduce(0) { $0 + ramp(abs($1), good: 15, bad: 120) } / Double(voiced.count)
             pitch = mean * min(1, coverage / 0.6) * (0.3 + 0.7 * follow)
         }

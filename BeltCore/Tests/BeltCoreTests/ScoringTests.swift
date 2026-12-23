@@ -229,6 +229,26 @@ final class BleedTests: XCTestCase {
         }
     }
 
+    /// Speaker mode with the melody on and echo cancellation doing nothing.
+    func testPluckedMelodyCannotScore() {
+        for s in SongBook.all {
+            let plucks = Synth.pluckedGuide(s.track, from: 0, to: s.duration, sampleRate: 48_000)
+            let voice = FakeSinger(pitchError: 25, timingError: 0.045, vibrato: 20, wander: 14, scoop: 60, holdFraction: 0.93)
+                .sing(s.track, duration: s.duration)
+            let peak = voice.map(abs).max()! / plucks.map(abs).max()!
+            let alone = gradeAudio(plucks.map { $0 * peak }, s.track).total
+            let clean = gradeAudio(voice, s.track).total
+            let mixed = gradeAudio(zip(voice, plucks).map { $0 + $1 * peak * 0.25 }, s.track).total
+            let flat = FakeSinger(bias: -80).sing(s.track, duration: s.duration)
+            let flatClean = gradeAudio(flat, s.track).total
+            let flatMixed = gradeAudio(zip(flat, plucks).map { $0 + $1 * peak * 0.25 }, s.track).total
+            print(String(format: "bleed plucks %@: silent %.0f, singer %.0f -> %.0f, flat singer %.0f -> %.0f", s.id, alone, clean, mixed, flatClean, flatMixed))
+            XCTAssertLessThan(alone, 20, s.id)
+            XCTAssertEqual(mixed, clean, accuracy: 6, s.id)
+            XCTAssertEqual(flatMixed, flatClean, accuracy: 6, s.id)
+        }
+    }
+
     func testFastEnoughForAPhone() {
         let s = SongBook.auld
         let voice = FakeSinger().sing(s.track, duration: s.duration)
