@@ -42,7 +42,7 @@ public final class PitchTracker {
     private var diff: [Float]
     private let groupDelay: Double
 
-    public init(sampleRate: Double, silence: Float = 0.004) {
+    public init(sampleRate: Double, silence: Float = 0.0015) {
         self.silence = silence
         factor = max(1, Int((sampleRate / 22_050).rounded(.down)))
         rate = sampleRate / Double(factor)

@@ -36,7 +36,8 @@ Frames come from a fixed 10 ms sample clock, not from tap callbacks. This is wha
 ## Audio
 
 - Song time = host time - inputLatency - (start + outputLatency). See the comment on `Stage`.
-- Speaker: voice processing on, for echo cancellation. Headphones: `.measurement`, raw signal.
+- Speaker: voice processing on (AGC on), for echo cancellation. If the mic is dead 5 s into the song, `checkMic` stops the take,
+  switches to the raw mic (`mic.raw` in UserDefaults) and shows route, format, buffers and peak. Headphones: `.measurement`, raw signal.
 - A2DP only. Allowing HFP would drop Bluetooth to call quality.
 - `Bleed` compares mic level before the first note with level while singing. Above -13 dB the
   take is flagged and can't set a best. Simulated scores fall apart at about -6 dB of true leak.

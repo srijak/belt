@@ -82,7 +82,7 @@ private struct LevelDot: View {
 
     var body: some View {
         TimelineView(.animation) { _ in
-            let l = min(1, max(0, (20 * log10(max(stage.level, 1e-5)) + 55) / 45))
+            let l = min(1, max(0, (20 * log10(max(stage.level, 1e-5)) + 65) / 50))
             Circle()
                 .fill(Color.voice.opacity(0.25 + 0.75 * l))
                 .frame(width: 10 + 14 * l, height: 10 + 14 * l)

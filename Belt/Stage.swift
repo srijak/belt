@@ -64,6 +64,15 @@ final class Stage {
     @ObservationIgnored private var players: [AVAudioPlayerNode] = []
     @ObservationIgnored private var zeroHost: Double?
     @ObservationIgnored private var problem: String?
+    /// How the mic was opened, for error messages and the console.
+    @ObservationIgnored private var micSetup = ""
+
+    /// On speaker, Apple's voice processing cancels the backing. If it ever
+    /// leaves the mic silent, Belt switches to the raw mic and remembers.
+    private static var usesVoiceProcessing: Bool {
+        get { !UserDefaults.standard.bool(forKey: "mic.raw") }
+        set { UserDefaults.standard.set(!newValue, forKey: "mic.raw") }
+    }
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     /// Song time the singer is hearing right now.
@@ -110,10 +119,13 @@ final class Stage {
         problem = nil
         do {
             try await start(plan, recorder: recorder)
+            let firstNote = plan.track.notes[plan.notes.lowerBound].start
             while let t = now, t < plan.to {
                 try await Task.sleep(for: .milliseconds(40))
                 if let problem { throw Failure(message: problem) }
+                if let recorder { try checkMic(recorder, at: t, from: plan.from, firstNote: firstNote) }
             }
+            if let recorder { print("Belt mic:", describe(recorder, since: firstNote)) }
             // Let the last samples arrive.
             if recorder != nil { try await Task.sleep(for: .milliseconds(250)) }
         } catch {
@@ -123,12 +135,37 @@ final class Stage {
         stop()
     }
 
+    /// Stops a take the mic isn't hearing, rather than grading silence.
+    private func checkMic(_ recorder: Recorder, at t: Double, from: Double, firstNote: Double) throws {
+        let noBuffers = t > from + 2 && recorder.buffers == 0
+        // 0.001 is -60 dB: quieter than a phone in a quiet room with the raw mic.
+        let deaf = t > firstNote + 5 && recorder.peak(since: firstNote) < 0.001
+        guard noBuffers || deaf else { return }
+        let detail = describe(recorder, since: firstNote)
+        print("Belt mic, giving up:", detail)
+        var advice = "Check that nothing covers the bottom of the phone, then start again."
+        if output == .speaker {
+            Self.usesVoiceProcessing.toggle()
+            advice = "I've switched to a different microphone mode. Start again."
+        }
+        throw Failure(message: "Belt isn't hearing you. \(advice)\n\n\(detail)")
+    }
+
+    private func describe(_ r: Recorder, since t: Double) -> String {
+        let peak = r.peak(since: t)
+        let db = peak > 0 ? "\(Int(20 * log10(peak))) dB" : "silent"
+        return "\(micSetup), \(r.buffers) buffers, peak \(db)"
+    }
+
     private func start(_ plan: RunPlan, recorder: Recorder?) async throws {
         let session = AVAudioSession.sharedInstance()
+        func processed(_ o: Output) -> Bool { o == .speaker && Self.usesVoiceProcessing }
         if recorder != nil {
             // A2DP only: allowing HFP would drop Bluetooth to phone-call
             // quality. The phone's own mic is used instead.
-            try session.setCategory(.playAndRecord, mode: .default,
+            // .measurement is the raw mic, as in Held.
+            try session.setCategory(.playAndRecord,
+                                    mode: processed(Self.currentOutput) ? .default : .measurement,
                                     options: [.defaultToSpeaker, .allowBluetoothA2DP])
         } else {
             try session.setCategory(.playback, mode: .default)
@@ -140,14 +177,22 @@ final class Stage {
         self.engine = engine
         self.recorder = recorder
 
-        if recorder != nil, output == .speaker {
-            // Echo cancellation is what makes speaker singing gradeable.
-            // It must be switched on before anything is connected.
-            try? engine.inputNode.setVoiceProcessingEnabled(true)
-            engine.inputNode.isVoiceProcessingAGCEnabled = false
-        } else if recorder != nil {
-            // No leak to cancel: take the raw signal.
-            try? session.setMode(.measurement)
+        if recorder != nil {
+            let wanted = processed(output)
+            // The route can change as the session starts.
+            try? session.setMode(wanted ? .default : .measurement)
+            var on = false
+            if wanted {
+                // Echo cancellation is what makes speaker singing gradeable.
+                // It must be switched on before anything is connected. Its
+                // automatic gain stays on: without it the voice is faint, and
+                // pitch doesn't care about volume.
+                do { try engine.inputNode.setVoiceProcessingEnabled(true); on = true }
+                catch { try? session.setMode(.measurement) }
+            }
+            let f = engine.inputNode.outputFormat(forBus: 0)
+            let port = session.currentRoute.inputs.first?.portName ?? "no input"
+            micSetup = "\(port), \(on ? "voice processing" : "raw"), \(Int(f.sampleRate)) Hz, \(f.channelCount) ch, out \(output)"
         }
 
         let loud: Float = recorder != nil && output == .speaker ? 0.5 : 0.9
@@ -355,6 +400,7 @@ final class Recorder: @unchecked Sendable {
     private var stored: [PitchFrame] = []
     private var latestLevel = 0.0
     private var zero: Double?
+    private var received = 0
 
     // Touched only on `queue`.
     private var tracker: PitchTracker?
@@ -388,9 +434,13 @@ final class Recorder: @unchecked Sendable {
             file = try? AVAudioFile(forWriting: url, settings: settings)
         }
         input.installTap(onBus: 0, bufferSize: 2048, format: f) { [weak self] buffer, time in
-            guard let self, let ch = buffer.floatChannelData?[0], time.isHostTimeValid else { return }
+            guard let self, let ch = buffer.floatChannelData?[0] else { return }
             let samples = Array(UnsafeBufferPointer(start: ch, count: Int(buffer.frameLength)))
-            let host = AVAudioTime.seconds(forHostTime: time.hostTime)
+            // Without a timestamp, assume the buffer ended just now.
+            let host = time.isHostTimeValid
+                ? AVAudioTime.seconds(forHostTime: time.hostTime)
+                : AVAudioTime.seconds(forHostTime: mach_absolute_time()) - Double(samples.count) / sr
+            self.lock.lock(); self.received += 1; self.lock.unlock()
             self.queue.async { self.ingest(samples, host: host) }
         }
     }
@@ -441,6 +491,14 @@ final class Recorder: @unchecked Sendable {
         while i > 0, stored[i - 1].t >= t { i -= 1 }
         return Array(stored[i...])
     }
+
+    /// Buffers the mic has delivered, whatever was in them.
+    var buffers: Int {
+        lock.lock(); defer { lock.unlock() }
+        return received
+    }
+
+    func peak(since t: Double) -> Double { frames(since: t).reduce(0) { max($0, $1.level) } }
 
     var level: Double {
         lock.lock(); defer { lock.unlock() }
