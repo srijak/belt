@@ -2,7 +2,8 @@
 
 iPhone app, iOS 17+, SwiftUI, XcodeGen. Owner: Srijak. "Belt" is a working title.
 
-    xcodegen generate && open Belt.xcodeproj     # set your signing team
+    ./setup.sh                                   # first time: fetches ONNX Runtime, makes the project
+    xcodegen generate && open Belt.xcodeproj     # after that; set your signing team
     cd BeltCore && swift test -c release -Xswiftc -enable-testing   # ~1 min; debug is far slower
     BELT_TABLE=1 swift test -c release -Xswiftc -enable-testing --filter ScoreTable   # score table
 

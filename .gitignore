@@ -4,3 +4,4 @@ DerivedData/
 *.xcodeproj/
 xcuserdata/
 Belt/Info.plist
+Vendor/OnnxRuntime/onnxruntime.xcframework/

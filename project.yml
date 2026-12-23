@@ -7,10 +7,9 @@ options:
 packages:
   BeltCore:
     path: BeltCore
-  # Runs the voice-separation model. Microsoft's own iOS package.
-  onnxruntime:
-    url: https://github.com/microsoft/onnxruntime-swift-package-manager
-    from: 1.24.2
+  # Runs the voice-separation model. setup.sh fetches its binary.
+  OnnxRuntime:
+    path: Vendor/OnnxRuntime
 
 targets:
   Belt:
@@ -21,8 +20,8 @@ targets:
       - path: Belt
     dependencies:
       - package: BeltCore
-      - package: onnxruntime
-        product: onnxruntime
+      - package: OnnxRuntime
+        product: OnnxRuntimeBindings
     info:
       path: Belt/Info.plist
       properties:
